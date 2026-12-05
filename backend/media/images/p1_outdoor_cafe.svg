@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <rect width="640" height="270" fill="#BAE6FD"/>
+  <rect y="270" width="640" height="130" fill="#CBD5E1"/>
+  <!-- Cafe awning -->
+  <polygon points="40,70 590,70 610,125 20,125" fill="#059669"/>
+  <rect x="55" y="125" width="520" height="145" fill="#FEF9C3" stroke="#64748B" stroke-width="3"/>
+  <!-- Patio tables & umbrellas -->
+  <line x1="180" y1="160" x2="180" y2="320" stroke="#475569" stroke-width="6"/>
+  <polygon points="90,165 270,165 180,115" fill="#EF4444"/>
+  <rect x="130" y="255" width="100" height="12" rx="4" fill="#78350F"/>
+  <rect x="95" y="270" width="32" height="55" fill="#334155"/>
+  <rect x="232" y="270" width="32" height="55" fill="#334155"/>
+  <!-- Empty chairs & potted plants -->
+  <line x1="440" y1="160" x2="440" y2="320" stroke="#475569" stroke-width="6"/>
+  <polygon points="350,165 530,165 440,115" fill="#F59E0B"/>
+  <rect x="390" y="255" width="100" height="12" rx="4" fill="#78350F"/>
+  <!-- Potted tree -->
+  <rect x="545" y="255" width="44" height="45" fill="#9A3412"/>
+  <circle cx="567" cy="220" r="34" fill="#16A34A"/>
+  <text x="20" y="388" font-family="sans-serif" font-size="13" fill="#475569">TOEIC Part 1 Scene: Empty patio tables under umbrellas outside a cafe</text>
+</svg>

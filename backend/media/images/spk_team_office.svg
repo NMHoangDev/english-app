@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400">
+  <rect width="640" height="400" fill="#F0FDF4"/>
+  <rect x="40" y="40" width="560" height="220" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="3"/>
+  <rect x="230" y="65" width="180" height="110" rx="6" fill="#DCFCE7" stroke="#16A34A" stroke-width="3"/>
+  <text x="260" y="125" font-family="sans-serif" font-size="22" font-weight="bold" fill="#166534">Q3 PLAN</text>
+  <!-- 3 colleagues around desk -->
+  <circle cx="170" cy="210" r="24" fill="#FDBA74"/>
+  <rect x="148" y="236" width="44" height="65" rx="6" fill="#2563EB"/>
+  <circle cx="320" cy="200" r="24" fill="#FED7AA"/>
+  <rect x="298" y="226" width="44" height="75" rx="6" fill="#0F766E"/>
+  <circle cx="470" cy="210" r="24" fill="#FDBA74"/>
+  <rect x="448" y="236" width="44" height="65" rx="6" fill="#7C3AED"/>
+  <rect x="120" y="295" width="400" height="22" rx="6" fill="#92400E"/>
+  <text x="20" y="388" font-family="sans-serif" font-size="13" fill="#475569">TOEIC Speaking Picture: Three colleagues reviewing Q3 plan around a desk</text>
+</svg>
