@@ -45,3 +45,14 @@ git commit -m "chore: update english-app"
 git push origin main
 ```
 *(Tệp `.gitignore` đã tự động chặn `toeic650.db`, `.env`, `tts_cache/`, `node_modules/` và `.next/` nên không bao giờ lộ App Password hay rác lên GitHub).*
+
+---
+
+## 🤖 3. QUY TRÌNH TỰ ĐỘNG DÀNH CHO AGENT Ở ĐOẠN CHAT MỚI TRÊN VPS WINDOWS
+
+Khi Master mở đoạn chat mới và yêu cầu *"Làm theo file WINDOWS_VPS_24_7_DEPLOY_GUIDE.md để chạy app"*, Agent phải thực hiện trọn vẹn theo đúng thứ tự:
+1. Kiểm tra & cài nếu thiếu: `git`, `python` (>=3.11), `node` (>=20), `npm`, `ffmpeg`.
+2. Nếu đang nằm trong `Agent_Staff`: chạy `powershell -ExecutionPolicy Bypass -File .\bootstrap_new_machine.ps1` để kích hoạt toàn bộ Biệt đội Aevum.
+3. Chạy `powershell -ExecutionPolicy Bypass -File .\setup_windows_vps_24_7.ps1` (với quyền Admin) để cài thư viện, seed DB (`toeic650.db`), build Production Next.js, mở Windows Firewall cổng `3020` và đăng ký 2 Scheduled Task `AevumTOEIC-Backend` & `AevumTOEIC-Frontend`.
+4. Dò Public IP của VPS bằng `Invoke-RestMethod -Uri 'https://api.ipify.org'`, kiểm tra `Get-ScheduledTask -TaskName "AevumTOEIC-*"` và xác nhận `http://127.0.0.1:8020/api/health` + `http://127.0.0.1:3020/today` đều trả `HTTP 200`.
+5. Báo cáo Master địa chỉ `http://<PUBLIC_IP>:3020/reminders` để điền Gmail App Password & Link Web Public IP (hoặc hỗ trợ cài thêm Caddy HTTPS `sslip.io` nếu Master cần bật Micro Speaking trên điện thoại).
