@@ -23,7 +23,8 @@ Write-Host "  AEVUM TOEIC 650+ STUDIO - WINDOWS VPS 24/7 SETUP" -ForegroundColor
 Write-Host "==================================================================" -ForegroundColor Cyan
 
 # 1. Kiem tra Python, Node, FFmpeg
-$PyCmd = (Get-Command py -ErrorAction SilentlyContinue) ?? (Get-Command python -ErrorAction SilentlyContinue)
+$PyCmd = Get-Command py -ErrorAction SilentlyContinue
+if (-not $PyCmd) { $PyCmd = Get-Command python -ErrorAction SilentlyContinue }
 $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
 $NpmCmd = Get-Command npm -ErrorAction SilentlyContinue
 if (-not $PyCmd -or -not $NodeCmd -or -not $NpmCmd) {
