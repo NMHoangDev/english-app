@@ -15,6 +15,7 @@ import {
   GraduationCap,
   Headphones,
   Mail,
+  MessageSquare,
   Mic,
   PenTool,
   RotateCw,
@@ -25,11 +26,19 @@ import {
   Target,
   Volume2,
   XCircle,
+  Zap,
 } from "lucide-react";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { Flashcard3D } from "@/components/Flashcard3D";
 import { playStudySfx } from "@/components/SoundscapeProvider";
-import { apiFetch, playAudioUrl, QuestionItem, VocabItem } from "@/lib/api";
+import {
+  apiFetch,
+  CommunicationPhrase,
+  CommunicationTopicDetail,
+  playAudioUrl,
+  QuestionItem,
+  VocabItem,
+} from "@/lib/api";
 
 interface DayCalendarEntry {
   day: number;
@@ -53,6 +62,7 @@ interface TimelineSlot {
   time: string;
   title: string;
   summary: string;
+  target_link?: string;
 }
 
 interface AfternoonMission {
@@ -61,6 +71,7 @@ interface AfternoonMission {
   est_minutes: number;
   target_link: string;
   badge: string;
+  target_volume?: string;
 }
 
 interface AfternoonBlock {
@@ -82,6 +93,8 @@ interface TodayPlanResponse {
   focus_title: string;
   focus_subtitle: string;
   listening_goal_note: string;
+  daily_communication?: CommunicationTopicDetail | null;
+  yesterday_communication_phrases?: CommunicationPhrase[];
   yesterday_vocab: VocabItem[];
   today_vocab: VocabItem[];
   daily_listening: QuestionItem | null;
@@ -303,19 +316,126 @@ export default function TodayStudyHubPage() {
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         {plan.timeline_slots.map((s) => {
           const Icon = SLOT_ICON[s.slot] || Clock;
-          return (
-            <div key={s.slot} className="rounded-2xl border border-border bg-card p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-xs font-extrabold text-primary">
+          const isToeic = s.slot === "afternoon";
+          const cardCls = `rounded-2xl border p-3.5 space-y-1 transition-all block hover:border-primary/60 ${
+            isToeic
+              ? "border-emerald-500/40 bg-emerald-500/8"
+              : "border-border bg-card"
+          }`;
+          const inner = (
+            <>
+              <div className={`flex items-center justify-between text-xs font-extrabold ${isToeic ? "text-emerald-700 dark:text-emerald-300" : "text-primary"}`}>
                 <span className="flex items-center gap-1">
                   <Icon className="h-3.5 w-3.5" /> {s.time}
                 </span>
               </div>
               <div className="text-xs font-bold line-clamp-1">{s.title}</div>
               <div className="text-[11px] text-muted-foreground line-clamp-2">{s.summary}</div>
+            </>
+          );
+          return s.target_link ? (
+            <Link key={s.slot} href={s.target_link} className={cardCls}>
+              {inner}
+            </Link>
+          ) : (
+            <div key={s.slot} className={cardCls}>
+              {inner}
             </div>
           );
         })}
       </section>
+
+      {/* BLOCK 0: GIAO TIẾP CUỘC SỐNG / IT HÔM NAY (07:00 · 12:00 · 22:00) */}
+      {plan.daily_communication && (
+        <section className="rounded-3xl border-2 border-blue-500/35 bg-gradient-to-br from-blue-600/10 via-card to-indigo-500/10 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-600 text-white text-xs font-extrabold">
+              <MessageSquare className="h-3.5 w-3.5" />
+              07h · 12h · 22h · {plan.daily_communication.category_label.toUpperCase()}
+            </span>
+            <Link
+              href={plan.daily_communication.target_link}
+              className="text-xs font-extrabold text-primary hover:underline"
+            >
+              Mở trọn bộ {plan.daily_communication.total_phrases} từ khóa &amp; {plan.daily_communication.total_phrases * 3} mẫu câu →
+            </Link>
+          </div>
+
+          <div>
+            <h2 className="text-xl sm:text-2xl font-black">{plan.daily_communication.title_vi}</h2>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+              {plan.daily_communication.situation_vi}
+            </p>
+          </div>
+
+          {/* 4 từ khóa trọng tâm + mẫu câu thông dụng ứng với từ khóa */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {plan.daily_communication.focus_phrases.slice(0, 4).map((cp) => {
+              const firstPat = cp.patterns?.[0];
+              return (
+                <div
+                  key={cp.id}
+                  className="rounded-2xl border border-border bg-card p-3.5 space-y-2 flex flex-col justify-between"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-black text-sm">{cp.keyword}</div>
+                        {cp.ipa && <div className="font-mono text-[11px] text-muted-foreground">{cp.ipa}</div>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => playAudioUrl(cp.audio_us_url)}
+                        title="Nghe từ khóa"
+                        className="h-8 w-8 rounded-lg bg-blue-600/10 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0 hover:bg-blue-600/20"
+                      >
+                        <Volume2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div className="text-xs font-bold text-blue-700 dark:text-blue-300">{cp.meaning_vi}</div>
+                    {firstPat && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          playAudioUrl(
+                            firstPat.audio_url ||
+                              `/api/audio/tts?text=${encodeURIComponent(firstPat.en)}&voice=US_F`
+                          )
+                        }
+                        className="w-full text-left rounded-xl bg-secondary/50 hover:bg-secondary p-2 text-xs space-y-0.5 transition-colors"
+                      >
+                        <div className="font-semibold leading-snug">“{firstPat.en}”</div>
+                        <div className="text-[11px] text-muted-foreground">{firstPat.vi}</div>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Link
+              href={plan.daily_communication.reflex_link}
+              className="h-11 px-5 rounded-2xl bg-blue-600 text-white text-xs sm:text-sm font-black inline-flex items-center gap-2 shadow-md hover:opacity-90"
+            >
+              <Zap className="h-4 w-4" /> Luyện Nói Phản Xạ (Micro AI)
+            </Link>
+            <Link
+              href={plan.daily_communication.dialogue_link}
+              className="h-11 px-4 rounded-2xl border border-border bg-card text-xs sm:text-sm font-bold inline-flex items-center gap-2 hover:bg-secondary"
+            >
+              <Headphones className="h-4 w-4 text-emerald-600" /> Nghe Hội Thoại &amp; Shadowing
+            </Link>
+            <Link
+              href={plan.daily_communication.target_link}
+              className="h-11 px-4 rounded-2xl border border-border bg-card text-xs sm:text-sm font-bold inline-flex items-center gap-2 hover:bg-secondary"
+            >
+              <BookOpen className="h-4 w-4 text-primary" /> Xem 36 Mẫu Câu
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* BLOCK 1: THẺ FLASHCARD CÓ AUDIO (HÔM QUA + HÔM NAY) */}
       <section className="rounded-3xl border border-border bg-card p-4 sm:p-6 space-y-4">
@@ -523,6 +643,12 @@ export default function TodayStudyHubPage() {
         </div>
         <h2 className="text-xl sm:text-2xl font-black">{plan.afternoon_mission.title}</h2>
         <p className="text-sm text-muted-foreground">{plan.afternoon_mission.subtitle}</p>
+        {plan.afternoon_mission.target_volume && (
+          <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 text-xs font-extrabold text-emerald-800 dark:text-emerald-200">
+            <Target className="h-3.5 w-3.5 shrink-0" />
+            Khối lượng mục tiêu &gt; 750: {plan.afternoon_mission.target_volume}
+          </div>
+        )}
 
         {plan.afternoon_blocks && plan.afternoon_blocks.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

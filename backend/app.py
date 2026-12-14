@@ -4,12 +4,14 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import certifi
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
@@ -49,11 +51,40 @@ from services.email_service import (
     send_and_log_reminder,
 )
 from services.speech_evaluator import evaluate_speaking_audio
-from services.study_planner import build_daily_study_plan, compute_study_day, vn_now
+from services.study_planner import (
+    _parse_comm_topic,
+    build_daily_study_plan,
+    compute_study_day,
+    vn_now,
+)
 from services.writing_evaluator import evaluate_writing_submission
 
 ensure_directories()
 init_db()
+
+
+def _ensure_communication_bank_seeded() -> None:
+    conn = get_connection()
+    try:
+        cnt = conn.execute("SELECT COUNT(*) FROM communication_topics").fetchone()[0]
+        if cnt == 0:
+            from scripts.seed_communication_bank import seed_communication_bank
+
+            seed_communication_bank(conn)
+        spk_cnt = conn.execute("SELECT COUNT(*) FROM speaking_prompts").fetchone()[0]
+        wrt_cnt = conn.execute("SELECT COUNT(*) FROM writing_prompts").fetchone()[0]
+        v_topics = conn.execute("SELECT COUNT(DISTINCT topic) FROM vocab_items").fetchone()[0]
+        if spk_cnt < 30 or wrt_cnt < 20 or v_topics > 20:
+            from scripts.seed_syllabus_upgrade import seed_syllabus_upgrade
+
+            seed_syllabus_upgrade(conn)
+    except Exception:
+        pass
+    finally:
+        conn.close()
+
+
+_ensure_communication_bank_seeded()
 
 
 def _scheduler_tick() -> None:
@@ -182,11 +213,15 @@ def health() -> dict[str, Any]:
         exam_cnt = conn.execute("SELECT COUNT(*) FROM exams").fetchone()[0]
         q_cnt = conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0]
         v_cnt = conn.execute("SELECT COUNT(*) FROM vocab_items").fetchone()[0]
+        comm_t_cnt = conn.execute("SELECT COUNT(*) FROM communication_topics").fetchone()[0]
+        comm_p_cnt = conn.execute("SELECT COUNT(*) FROM communication_phrases").fetchone()[0]
         return {
             "status": "ok",
             "exams": exam_cnt,
             "questions": q_cnt,
             "vocab": v_cnt,
+            "comm_topics": comm_t_cnt,
+            "comm_phrases": comm_p_cnt,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
     finally:
@@ -675,6 +710,33 @@ def list_vocab(
             r[0]
             for r in conn.execute("SELECT DISTINCT topic FROM vocab_items ORDER BY topic ASC").fetchall()
         ]
+        from scripts.seed_syllabus_upgrade import CORE_VOCAB_TOPICS
+
+        meta_map = {m["topic"]: m for m in CORE_VOCAB_TOPICS}
+        topic_stats = []
+        for tr in conn.execute(
+            """
+            SELECT topic,
+                   COUNT(*) AS total_words,
+                   SUM(CASE WHEN is_saved = 1 THEN 1 ELSE 0 END) AS saved_words,
+                   SUM(CASE WHEN repetitions >= 1 THEN 1 ELSE 0 END) AS reviewed_words
+            FROM vocab_items
+            GROUP BY topic
+            ORDER BY total_words DESC, topic ASC
+            """
+        ).fetchall():
+            t_name = tr["topic"]
+            m = meta_map.get(t_name, {})
+            topic_stats.append(
+                {
+                    "topic": t_name,
+                    "title_vi": m.get("title_vi", t_name),
+                    "summary_vi": m.get("summary_vi", ""),
+                    "total_words": tr["total_words"],
+                    "saved_words": tr["saved_words"],
+                    "reviewed_words": tr["reviewed_words"],
+                }
+            )
         day_stats = [
             dict(r)
             for r in conn.execute(
@@ -700,6 +762,7 @@ def list_vocab(
             "total_matched": total_matched,
             "total_library": total_library,
             "topics": topics,
+            "topic_stats": topic_stats,
             "day_stats": day_stats,
             "due_count": due_count,
             "saved_count": saved_count,
@@ -953,6 +1016,464 @@ async def evaluate_speaking(
         )
         conn.commit()
         return {"id": rec_id, "prompt_id": prompt_id, **result}
+    finally:
+        conn.close()
+
+
+def _check_keyword_hit(keyword: str, transcript_spoken: str) -> bool:
+    kw = (keyword or "").strip().lower()
+    sp = (transcript_spoken or "").strip().lower()
+    if not kw or not sp:
+        return False
+    clean_sp = re.sub(r"[^a-z0-9'\s]", " ", sp)
+    clean_kw = re.sub(r"[^a-z0-9'\s]", " ", kw)
+    if clean_kw and clean_kw in clean_sp:
+        return True
+    stop = {"a", "an", "the", "to", "be", "in", "on", "at", "of", "for", "up", "out", "it", "something", "someone", "one's"}
+    kw_tokens = [t for t in clean_kw.split() if t and t not in stop]
+    if not kw_tokens:
+        kw_tokens = [t for t in clean_kw.split() if t]
+    sp_tokens = set(clean_sp.split())
+    if not kw_tokens:
+        return False
+    hits = sum(1 for t in kw_tokens if t in sp_tokens or any(st.startswith(t[:4]) for st in sp_tokens if len(t) >= 4))
+    return (hits / len(kw_tokens)) >= 0.6
+
+
+@app.get("/api/communication/topics")
+def list_communication_topics(
+    category: str = Query("all"),
+    search: str = Query(""),
+) -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM communication_topics ORDER BY order_index ASC"
+        ).fetchall()
+        phrase_rows = conn.execute(
+            "SELECT topic_slug, keyword, meaning_vi, patterns_json FROM communication_phrases ORDER BY order_index ASC"
+        ).fetchall()
+        by_slug: dict[str, list[dict[str, Any]]] = {}
+        total_patterns = 0
+        for pr in phrase_rows:
+            pats = json.loads(pr["patterns_json"] or "[]")
+            total_patterns += len(pats)
+            by_slug.setdefault(pr["topic_slug"], []).append(
+                {
+                    "keyword": pr["keyword"],
+                    "meaning_vi": pr["meaning_vi"],
+                    "pattern_count": len(pats),
+                }
+            )
+
+        q = search.strip().lower()
+        cat_filter = category.strip().lower()
+        items: list[dict[str, Any]] = []
+        life_count = 0
+        it_count = 0
+        for r in rows:
+            d = dict(r)
+            if d["category"] == "life":
+                life_count += 1
+            else:
+                it_count += 1
+
+            p_list = by_slug.get(d["slug"], [])
+            if cat_filter in ("life", "it") and d["category"] != cat_filter:
+                continue
+            if q:
+                haystack = " ".join(
+                    [
+                        d["title_vi"],
+                        d["title_en"],
+                        d["summary_vi"],
+                        d["situation_vi"],
+                        *[f"{p['keyword']} {p['meaning_vi']}" for p in p_list],
+                    ]
+                ).lower()
+                if q not in haystack:
+                    continue
+
+            items.append(
+                {
+                    "slug": d["slug"],
+                    "category": d["category"],
+                    "category_label": "Cuộc Sống Hàng Ngày" if d["category"] == "life" else "Tiếng Anh IT & Tech",
+                    "order_index": d["order_index"],
+                    "title_vi": d["title_vi"],
+                    "title_en": d["title_en"],
+                    "level": d["level"],
+                    "summary_vi": d["summary_vi"],
+                    "situation_vi": d["situation_vi"],
+                    "phrase_count": len(p_list),
+                    "pattern_count": sum(p["pattern_count"] for p in p_list),
+                    "sample_keywords": [p["keyword"] for p in p_list[:4]],
+                }
+            )
+
+        return {
+            "total": len(rows),
+            "matched": len(items),
+            "life_count": life_count,
+            "it_count": it_count,
+            "total_phrases": len(phrase_rows),
+            "total_patterns": total_patterns,
+            "items": items,
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/communication/topics/{slug}")
+def get_communication_topic_detail(slug: str) -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM communication_topics WHERE slug = ?",
+            (slug,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy chủ đề giao tiếp")
+        return _parse_comm_topic(conn, row, day=1)
+    finally:
+        conn.close()
+
+
+@app.post("/api/communication/evaluate-reflex")
+async def evaluate_communication_reflex(
+    audio: UploadFile = File(...),
+    target_text: str = Form(...),
+    keyword: str = Form(""),
+    mode: str = Form("reflex"),
+) -> dict[str, Any]:
+    raw_bytes = await audio.read()
+    if len(raw_bytes) < 200:
+        raise HTTPException(status_code=400, detail="File ghi âm quá ngắn hoặc rỗng")
+
+    ext = Path(audio.filename or "reflex.webm").suffix or ".webm"
+    result = evaluate_speaking_audio(
+        audio_bytes=raw_bytes,
+        source_ext=ext,
+        target_text=target_text,
+        task_type="shadowing",
+        key_phrases=[keyword] if keyword else [],
+    )
+    kw_hit = _check_keyword_hit(keyword, result.get("transcript_spoken", "")) if keyword else True
+    if not result.get("transcript_spoken"):
+        reflex_tip = "Chưa nghe rõ giọng tiếng Anh. Hãy giữ micro gần miệng và nói rõ, dứt khoát cả câu."
+    elif keyword and kw_hit and result["word_accuracy"] >= 70:
+        reflex_tip = f"Tuyệt vời! Bạn đã bật trúng từ khóa '{keyword}' và phát âm rất tự nhiên ({result['word_accuracy']}%)."
+    elif keyword and kw_hit:
+        reflex_tip = f"Tốt! Bạn đã dùng trúng từ khóa '{keyword}' trong câu phản xạ. Nghe lại mẫu câu để nói mượt hơn."
+    elif keyword and not kw_hit:
+        reflex_tip = f"Bạn đã phản xạ được câu nói nhưng chưa nghe rõ từ khóa mục tiêu '{keyword}'. Hãy thử lồng '{keyword}' vào câu nhé!"
+    else:
+        reflex_tip = result["feedback_vi"]
+
+    return {
+        **result,
+        "keyword": keyword,
+        "keyword_hit": kw_hit,
+        "mode": mode,
+        "reflex_tip_vi": reflex_tip,
+    }
+
+
+@app.get("/api/syllabus")
+def get_master_syllabus() -> dict[str, Any]:
+    """Đề cương tổng hợp toàn bộ kiến thức 6 trụ cột chia theo chủ đề để dễ nắm & bấm luyện ngay."""
+    conn = get_connection()
+    try:
+        from scripts.seed_syllabus_upgrade import CORE_VOCAB_TOPICS
+
+        # 1. Giao tiếp 24 chủ đề (12 Cuộc sống + 12 IT)
+        comm_rows = conn.execute(
+            """
+            SELECT t.slug, t.category, t.order_index, t.title_vi, t.title_en, t.level, t.summary_vi,
+                   (SELECT COUNT(*) FROM communication_phrases p WHERE p.topic_slug = t.slug) AS phrase_count
+            FROM communication_topics t
+            ORDER BY t.order_index ASC
+            """
+        ).fetchall()
+        comm_life = []
+        comm_it = []
+        total_comm_phrases = 0
+        for r in comm_rows:
+            d = dict(r)
+            total_comm_phrases += d["phrase_count"]
+            d["pattern_count"] = d["phrase_count"] * 3
+            d["target_link"] = f"/communication?topic={d['slug']}"
+            d["reflex_link"] = f"/communication?topic={d['slug']}&mode=reflex"
+            d["dialogue_link"] = f"/communication?topic={d['slug']}&mode=dialogue"
+            if d["category"] == "life":
+                comm_life.append(d)
+            else:
+                comm_it.append(d)
+
+        # 2. Ngữ pháp 12 chuyên đề
+        gram_rows = conn.execute(
+            """
+            SELECT t.topic, t.order_index, t.summary_vi, t.formulas_json, t.traps_vi,
+                   COUNT(q.id) AS question_count
+            FROM grammar_theories t
+            LEFT JOIN questions q ON q.grammar_topic = t.topic AND q.part IN (5, 6)
+            GROUP BY t.topic
+            ORDER BY t.order_index ASC
+            """
+        ).fetchall()
+        grammar_items = []
+        total_formulas = 0
+        total_grammar_qs = 0
+        for r in gram_rows:
+            formulas = json.loads(r["formulas_json"] or "[]")
+            total_formulas += len(formulas)
+            total_grammar_qs += r["question_count"]
+            grammar_items.append(
+                {
+                    "topic": r["topic"],
+                    "order_index": r["order_index"],
+                    "summary_vi": r["summary_vi"],
+                    "traps_vi": r["traps_vi"],
+                    "formula_count": len(formulas),
+                    "question_count": r["question_count"],
+                    "target_link": f"/grammar?topic={quote(r['topic'], safe='')}",
+                }
+            )
+
+        # 3. Từ vựng 12 chủ đề cốt lõi
+        meta_map = {m["topic"]: m for m in CORE_VOCAB_TOPICS}
+        vocab_items = []
+        total_vocab = 0
+        for r in conn.execute(
+            """
+            SELECT topic,
+                   COUNT(*) AS total_words,
+                   SUM(CASE WHEN is_saved = 1 THEN 1 ELSE 0 END) AS saved_words
+            FROM vocab_items
+            GROUP BY topic
+            ORDER BY total_words DESC, topic ASC
+            """
+        ).fetchall():
+            total_vocab += r["total_words"]
+            m = meta_map.get(r["topic"], {})
+            vocab_items.append(
+                {
+                    "topic": r["topic"],
+                    "title_vi": m.get("title_vi", r["topic"]),
+                    "summary_vi": m.get("summary_vi", ""),
+                    "total_words": r["total_words"],
+                    "saved_words": r["saved_words"],
+                    "target_link": f"/vocabulary?topic={quote(r['topic'], safe='')}&mode=topics",
+                    "flashcard_link": f"/vocabulary?topic={quote(r['topic'], safe='')}&mode=flashcard",
+                }
+            )
+
+        # 4. Luyện Nói (IPA 4 nhóm + Shadowing + 5 dạng ETS Speaking Q1-11 kèm khung trả lời mẫu)
+        ipa_counts = {
+            r["category"]: r["cnt"]
+            for r in conn.execute("SELECT category, COUNT(*) AS cnt FROM ipa_lessons GROUP BY category").fetchall()
+        }
+        spk_counts = {
+            r["task_type"]: r["cnt"]
+            for r in conn.execute("SELECT task_type, COUNT(*) AS cnt FROM speaking_prompts GROUP BY task_type").fetchall()
+        }
+        speaking_outline = {
+            "ipa_total": sum(ipa_counts.values()),
+            "prompts_total": sum(spk_counts.values()),
+            "ipa_groups": [
+                {
+                    "key": "vowel",
+                    "title": "Nguyên âm đơn (Vowels)",
+                    "count": ipa_counts.get("vowel", 0),
+                    "tip_vi": "Phân biệt chuẩn độ dài /iː/ vs /ɪ/, /uː/ vs /ʊ/ để không nhầm từ khi nghe TOEIC Part 1–2.",
+                    "target_link": "/speaking?tab=ipa&ipa=vowel",
+                },
+                {
+                    "key": "diphthong",
+                    "title": "Nguyên âm đôi (Diphthongs)",
+                    "count": ipa_counts.get("diphthong", 0),
+                    "tip_vi": "Lướt tròn khẩu hình /eɪ/, /aɪ/, /oʊ/ thay vì đọc cứng như tiếng Việt.",
+                    "target_link": "/speaking?tab=ipa&ipa=diphthong",
+                },
+                {
+                    "key": "consonant",
+                    "title": "Phụ âm khó (Consonants)",
+                    "count": ipa_counts.get("consonant", 0),
+                    "tip_vi": "Bật rõ âm gió /θ/, /ð/, /ʃ/, /tʃ/ và âm cuối -s/-ed/-t/-d để AI & người bản xứ nghe rõ 100%.",
+                    "target_link": "/speaking?tab=ipa&ipa=consonant",
+                },
+                {
+                    "key": "minimal_pair",
+                    "title": "Cặp âm dễ nhầm (Minimal Pairs)",
+                    "count": ipa_counts.get("minimal_pair", 0),
+                    "tip_vi": "Trị dứt điểm các cặp bẫy đồng âm (ship/sheep, work/walk, live/leave).",
+                    "target_link": "/speaking?tab=ipa&ipa=minimal_pair",
+                },
+            ],
+            "shadowing_count": spk_counts.get("shadowing", 0),
+            "shadowing_link": "/speaking?tab=shadowing",
+            "ets_tasks": [
+                {
+                    "task_type": "read_aloud",
+                    "range": "Q1–Q2",
+                    "title": "Đọc đoạn văn bản (Read a Text Aloud)",
+                    "count": spk_counts.get("read_aloud", 0),
+                    "timing": "45s chuẩn bị · 45s đọc",
+                    "template_vi": "Ngắt nghỉ đúng dấu phẩy/chấm · Lên giọng ở liệt kê (A↗, B↗, and C↘) · Bật rõ âm cuối -s/-ed.",
+                    "target_link": "/speaking?tab=toeic&type=read_aloud",
+                },
+                {
+                    "task_type": "describe_picture",
+                    "range": "Q3–Q4",
+                    "title": "Mô tả bức ảnh (Describe a Picture)",
+                    "count": spk_counts.get("describe_picture", 0),
+                    "timing": "45s chuẩn bị · 30s nói",
+                    "template_vi": "Khung 4 bước: (1) This picture shows... -> (2) In the foreground, [người] is V-ing... -> (3) In the background, there is... -> (4) Overall, the atmosphere looks...",
+                    "target_link": "/speaking?tab=toeic&type=describe_picture",
+                },
+                {
+                    "task_type": "respond_questions",
+                    "range": "Q5–Q7",
+                    "title": "Trả lời câu hỏi nhanh (Respond to Questions)",
+                    "count": spk_counts.get("respond_questions", 0),
+                    "timing": "3s chuẩn bị · 15s (Q5–6) / 30s (Q7)",
+                    "template_vi": "Q5–6: Trả lời thẳng + 1 lý do ('because...'). Q7: 'There are two main reasons. First,... Second,...'",
+                    "target_link": "/speaking?tab=toeic&type=respond_questions",
+                },
+                {
+                    "task_type": "respond_info",
+                    "range": "Q8–Q10",
+                    "title": "Trả lời theo bảng lịch trình (Information Provided)",
+                    "count": spk_counts.get("respond_info", 0),
+                    "timing": "3s chuẩn bị · 15s (Q8–9) / 30s (Q10)",
+                    "template_vi": "Q8: 'Sure! It takes place on [ngày] at [giờ]...' · Q9 (Đính chính): 'Actually, I'm afraid there has been a change...' · Q10: 'There are [số] sessions: First,... Second,...'",
+                    "target_link": "/speaking?tab=toeic&type=respond_info",
+                },
+                {
+                    "task_type": "express_opinion",
+                    "range": "Q11",
+                    "title": "Trình bày quan điểm (Express an Opinion)",
+                    "count": spk_counts.get("express_opinion", 0),
+                    "timing": "45s chuẩn bị · 60s nói",
+                    "template_vi": "Khung O-R-E-O: Opinion ('I strongly believe...') -> Reason 1 + Example ('For example,...') -> Reason 2 -> Kết ('Therefore,...').",
+                    "target_link": "/speaking?tab=toeic&type=express_opinion",
+                },
+            ],
+        }
+
+        # 5. Luyện Viết (3 phần ETS Q1-8 kèm khung mẫu câu chuẩn 200/200)
+        wrt_counts = {
+            int(r["part"]): r["cnt"]
+            for r in conn.execute("SELECT part, COUNT(*) AS cnt FROM writing_prompts GROUP BY part").fetchall()
+        }
+        writing_outline = [
+            {
+                "part": 1,
+                "range": "Q1–Q5",
+                "title": "Đặt câu mô tả ảnh theo 2 từ khóa",
+                "count": wrt_counts.get(1, 0),
+                "min_words": "10–18 từ/câu",
+                "template_vi": "Công thức chuẩn 3/3: [Chủ ngữ cụ thể] + is/are V-ing + [Tân ngữ chứa từ khóa] + [Cụm nơi chốn/trạng từ]. Luôn chia thì và số ít/nhiều chuẩn.",
+                "target_link": "/writing?part=1",
+            },
+            {
+                "part": 2,
+                "range": "Q6–Q7",
+                "title": "Viết Email công sở & IT chuyên nghiệp",
+                "count": wrt_counts.get(2, 0),
+                "min_words": "75–120 từ (10 phút)",
+                "template_vi": "Khung 4 đoạn: Dear Mr./Ms. X, -> Cảm ơn / Xin lỗi -> Trả lời lần lượt đủ 2–3 ý yêu cầu -> Chốt hành động ('Please let me know if...') + Best regards.",
+                "target_link": "/writing?part=2",
+            },
+            {
+                "part": 3,
+                "range": "Q8",
+                "title": "Viết Bài Luận Quan Điểm (Opinion Essay)",
+                "count": wrt_counts.get(3, 0),
+                "min_words": "250–300 từ (30 phút)",
+                "template_vi": "Khung 4–5 đoạn 5/5: Mở bài nêu lập trường -> Thân bài 1 (First + Ví dụ thực tế) -> Thân bài 2 (Second + Phân tích) -> Nhượng bộ (Admittedly,... However,...) -> Kết bài (In conclusion,...).",
+                "target_link": "/writing?part=3",
+            },
+        ]
+
+        # 6. Đề Cương Chiến Thuật Luyện Đề TOEIC Part 1–7
+        exam_total = conn.execute("SELECT COUNT(*) FROM exams").fetchone()[0]
+        q_total = conn.execute("SELECT COUNT(*) FROM questions").fetchone()[0]
+        toeic_parts = [
+            {
+                "part": "Part 1",
+                "name": "Mô tả tranh (6 câu)",
+                "skill": "Listening",
+                "tactic_vi": "Soi nhanh Nhân vật (hành động V-ing) vs Đồ vật (bị động is being V3 / is V3). Tránh bẫy từ đồng âm.",
+                "target_link": "/practice?type=listening_drill",
+            },
+            {
+                "part": "Part 2",
+                "name": "Hỏi – Đáp nhanh (25 câu)",
+                "skill": "Listening",
+                "tactic_vi": "Bắt cực chặt 2 chữ đầu (Who/Where/When/Why/How). Cẩn thận bẫy câu trả lời gián tiếp ('I haven't checked yet', 'Ask Lisa') xuất hiện dày ở ETS 2026.",
+                "target_link": "/practice?type=listening_drill",
+            },
+            {
+                "part": "Part 3",
+                "name": "Hội thoại 2–3 người (39 câu)",
+                "skill": "Listening",
+                "tactic_vi": "Đọc trước 3 câu hỏi trước khi băng chạy. Bắt ý người nói (man/woman), câu hỏi hàm ý (What does X mean when...) và bảng biểu.",
+                "target_link": "/practice?type=listening_drill",
+            },
+            {
+                "part": "Part 4",
+                "name": "Bài nói ngắn / Thông báo (30 câu)",
+                "skill": "Listening",
+                "tactic_vi": "Xác định ngay ngữ cảnh (thư thoại, sân bay, họp nội bộ) ở 2 câu đầu, chú ý các từ chuyển hướng 'However / Actually / Instead' chứa đáp án.",
+                "target_link": "/practice?type=listening_drill",
+            },
+            {
+                "part": "Part 5",
+                "name": "Điền từ vào câu (30 câu · tối đa 10p)",
+                "skill": "Reading",
+                "tactic_vi": "Nhìn 4 đáp án trước: cùng gốc từ -> chọn từ loại trong 10 giây; khác nghĩa -> đọc cụm từ đi kèm (collocation) & ngữ cảnh.",
+                "target_link": "/grammar",
+            },
+            {
+                "part": "Part 6",
+                "name": "Điền từ & điền câu vào đoạn văn (16 câu · 8p)",
+                "skill": "Reading",
+                "tactic_vi": "Với câu điền cả mệnh đề, đọc kỹ câu ngay trước & ngay sau chỗ trống để bắt đại từ thay thế (this, these, however, therefore).",
+                "target_link": "/practice?type=reading_grammar",
+            },
+            {
+                "part": "Part 7",
+                "name": "Đọc hiểu đơn/đôi/ba & Chat Threads (54 câu · 55p)",
+                "skill": "Reading",
+                "tactic_vi": "Đọc câu hỏi trước, tìm từ khóa paraphrase trong bài (không khớp nguyên chữ). Luôn đối chiếu chéo 2–3 văn bản ở 15 câu cuối.",
+                "target_link": "/practice?type=reading_grammar",
+            },
+        ]
+
+        return {
+            "summary": {
+                "comm_topics": len(comm_life) + len(comm_it),
+                "comm_phrases": total_comm_phrases,
+                "comm_patterns": total_comm_phrases * 3,
+                "grammar_topics": len(grammar_items),
+                "grammar_formulas": total_formulas,
+                "grammar_questions": total_grammar_qs,
+                "vocab_topics": len(vocab_items),
+                "vocab_total": total_vocab,
+                "ipa_total": speaking_outline["ipa_total"],
+                "speaking_total": speaking_outline["prompts_total"],
+                "writing_total": sum(wrt_counts.values()),
+                "exams_total": exam_total,
+                "questions_total": q_total,
+            },
+            "communication": {"life": comm_life, "it": comm_it},
+            "grammar": grammar_items,
+            "vocabulary": vocab_items,
+            "speaking": speaking_outline,
+            "writing": writing_outline,
+            "toeic_parts": toeic_parts,
+        }
     finally:
         conn.close()
 

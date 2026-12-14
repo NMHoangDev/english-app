@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  BookMarked,
   BookOpen,
   Compass,
   FileCheck2,
@@ -12,6 +13,7 @@ import {
   LayoutDashboard,
   Mail,
   Menu,
+  MessageSquare,
   Mic,
   Moon,
   PanelLeftClose,
@@ -28,6 +30,8 @@ import { SoundscapeProvider } from "@/components/SoundscapeProvider";
 
 const NAV_ITEMS = [
   { href: "/today", label: "Hôm nay", icon: Sparkles },
+  { href: "/syllabus", label: "Đề cương", icon: BookMarked },
+  { href: "/communication", label: "Giao tiếp & IT", icon: MessageSquare },
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/roadmap", label: "Lộ trình", icon: Compass },
   { href: "/practice", label: "Luyện đề", icon: FileCheck2 },

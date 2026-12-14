@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Award, CheckCircle2, Clock, Headphones, Mic, MicOff, Sparkles, Volume2 } from "lucide-react";
+import { ArrowRight, Award, CheckCircle2, Clock, Headphones, MessageSquare, Mic, MicOff, Sparkles, Volume2 } from "lucide-react";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { acquireAudioLock, playStudySfx, releaseAudioLock } from "@/components/SoundscapeProvider";
 import { apiFetch, playAudioUrl } from "@/lib/api";
@@ -24,6 +25,7 @@ interface SpeakingPrompt {
   title: string;
   prompt_text: string;
   info_card: {
+    category?: string;
     heading?: string;
     location?: string;
     rows?: Array<{ time: string; session: string }>;
@@ -36,6 +38,58 @@ interface SpeakingPrompt {
   key_phrases: string[];
   grammar_notes_vi: string;
 }
+
+const SPEAKING_TEMPLATES: Record<string, { title: string; steps: string[] }> = {
+  read_aloud: {
+    title: "📋 Khung Đọc Văn Bản Chuẩn ETS (Q1–Q2 · 45s)",
+    steps: [
+      "Quét nhanh dấu phẩy/chấm và tên riêng, con số trong 45 giây chuẩn bị.",
+      "Liệt kê 3 ý: lên giọng 2 ý đầu, xuống giọng ý cuối (A↗, B↗, and C↘).",
+      "Bật rõ âm cuối -s / -ed / -t / -d và giữ nhịp đều 120–140 từ/phút.",
+    ],
+  },
+  describe_picture: {
+    title: "📋 Khung 4 Bước Mô Tả Ảnh Ăn Điểm (Q3–Q4 · 30s)",
+    steps: [
+      "1. Tổng quan: 'This picture shows a [nơi chốn] where [ai đang làm gì].'",
+      "2. Tiền cảnh: 'In the foreground / center, [người] is V-ing...'",
+      "3. Hậu cảnh: 'Behind them / In the background, there is/are...'",
+      "4. Cảm nhận chốt: 'Overall, the atmosphere looks calm / busy / productive.'",
+    ],
+  },
+  respond_questions: {
+    title: "📋 Khung Trả Lời Câu Hỏi Nhanh (Q5–Q6 15s · Q7 30s)",
+    steps: [
+      "Q5–6: Trả lời thẳng trọng tâm trong câu đầu + thêm 1 lý do ('because...').",
+      "Q7 (30s): 'In my opinion, there are two main reasons. First, ... For example, ... Second, ...'",
+    ],
+  },
+  respond_info: {
+    title: "📋 Khung Đọc Bảng Lịch Trình (Q8–Q10)",
+    steps: [
+      "Q8 (Hỏi giờ/nơi): 'Sure! It takes place on [ngày] at [giờ] in [địa điểm].'",
+      "Q9 (Đính chính thông tin sai): 'Actually, I'm afraid there has been a change...'",
+      "Q10 (Liệt kê): 'Of course! There are [số] sessions: First, from... Second, from...'",
+    ],
+  },
+  express_opinion: {
+    title: "📋 Khung O-R-E-O 60 Giây Đạt 5/5 (Q11)",
+    steps: [
+      "O (Opinion): 'I strongly believe / agree that ...'",
+      "R1 + E (Lý do 1 + Ví dụ): 'First of all, ... For example, in my team, ...'",
+      "R2 (Lý do 2): 'Second, ... Although [nhượng bộ], ...'",
+      "O (Kết): 'Therefore, ...'",
+    ],
+  },
+  shadowing: {
+    title: "📋 Quy Trình Nhại Giọng Shadowing 3 Lượt Chuẩn Bản Xứ",
+    steps: [
+      "Lượt 1: Nghe trọn đoạn Audio mẫu, chú ý chỗ nối âm & từ nhấn trọng âm.",
+      "Lượt 2: Bấm Thu âm và đọc to theo đúng ngữ điệu, không đọc đều đều từng chữ.",
+      "Lượt 3: Xem báo cáo AI Whisper các từ màu vàng/đỏ rồi đọc lại đến khi đạt ≥ 85%.",
+    ],
+  },
+};
 
 interface SpeakingEvalResult {
   id: string;
@@ -51,6 +105,9 @@ interface SpeakingEvalResult {
 
 export default function SpeakingPage() {
   const [tab, setTab] = useState<"ipa" | "shadowing" | "toeic">("ipa");
+  const [ipaCat, setIpaCat] = useState<string>("ALL");
+  const [shadowCat, setShadowCat] = useState<string>("ALL");
+  const [toeicType, setToeicType] = useState<string>("ALL");
   const [ipaLessons, setIpaLessons] = useState<IpaLesson[]>([]);
   const [prompts, setPrompts] = useState<SpeakingPrompt[]>([]);
   const [activePromptId, setActivePromptId] = useState("");
@@ -65,6 +122,15 @@ export default function SpeakingPage() {
   const chunksRef = useRef<BlobPart[]>([]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const tQ = sp.get("tab");
+      const iQ = sp.get("ipa");
+      const tyQ = sp.get("type");
+      if (tQ === "ipa" || tQ === "shadowing" || tQ === "toeic") setTab(tQ);
+      if (iQ) setIpaCat(iQ);
+      if (tyQ) setToeicType(tyQ);
+    }
     apiFetch<IpaLesson[]>("/api/speaking/ipa").then(setIpaLessons).catch(() => {});
     apiFetch<SpeakingPrompt[]>("/api/speaking/prompts")
       .then((list) => {
@@ -80,9 +146,19 @@ export default function SpeakingPage() {
     return () => clearTimeout(t);
   }, [timerSec]);
 
-  const filteredPrompts = prompts.filter((p) =>
-    tab === "shadowing" ? p.task_type === "shadowing" : p.task_type !== "shadowing"
-  );
+  const filteredIpa = ipaLessons.filter((item) => ipaCat === "ALL" || item.category === ipaCat);
+  const shadowingAll = prompts.filter((p) => p.task_type === "shadowing");
+  const toeicAll = prompts.filter((p) => p.task_type !== "shadowing");
+  const filteredPrompts =
+    tab === "shadowing"
+      ? shadowingAll.filter((p) => {
+          if (shadowCat === "ALL") return true;
+          const cat = p.info_card?.category || "Công sở";
+          if (shadowCat === "IT") return cat.includes("IT");
+          if (shadowCat === "LIFE") return cat.includes("Cuộc sống");
+          return !cat.includes("IT") && !cat.includes("Cuộc sống");
+        })
+      : toeicAll.filter((p) => toeicType === "ALL" || p.task_type === toeicType);
   const activePrompt = filteredPrompts.find((p) => p.id === activePromptId) || filteredPrompts[0] || null;
 
   useEffect(() => {
@@ -91,7 +167,7 @@ export default function SpeakingPage() {
       setEvalResult(null);
       setRecordedUrl("");
     }
-  }, [tab, filteredPrompts, activePromptId]);
+  }, [tab, shadowCat, toeicType, filteredPrompts, activePromptId]);
 
   const startRecording = async () => {
     if (!activePrompt) return;
@@ -160,7 +236,9 @@ export default function SpeakingPage() {
           </div>
           <div>
             <h1 className="text-2xl font-black">Studio Luyện Nói & Phát Âm</h1>
-            <p className="text-xs font-semibold text-muted-foreground">20 bài IPA · Shadowing · 11 câu ETS AI</p>
+            <p className="text-xs font-semibold text-muted-foreground">
+              {ipaLessons.length || 20} bài IPA (4 nhóm) · {shadowingAll.length || 12} Shadowing · {toeicAll.length || 23} đề Speaking Q1–11 AI
+            </p>
           </div>
         </div>
 
@@ -188,9 +266,53 @@ export default function SpeakingPage() {
         </div>
       </div>
 
+      <Link
+        href="/communication?mode=reflex"
+        className="rounded-2xl border border-blue-500/30 bg-gradient-to-r from-blue-600/10 via-card to-indigo-600/10 p-4 flex flex-wrap items-center justify-between gap-3 hover:border-blue-500/60 transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          <span className="h-10 w-10 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+            <MessageSquare className="h-5 w-5" />
+          </span>
+          <div>
+            <div className="text-sm font-extrabold">Muốn luyện Nói Phản Xạ Giao Tiếp Cuộc Sống &amp; IT (07h · 12h · 22h)?</div>
+            <div className="text-xs text-muted-foreground">
+              24 chủ đề · 288 từ khóa · 864 mẫu câu thông dụng &amp; chấm phản xạ AI Whisper
+            </div>
+          </div>
+        </div>
+        <span className="h-9 px-3.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5">
+          Mở Studio Giao Tiếp &amp; IT <ArrowRight className="h-3.5 w-3.5" />
+        </span>
+      </Link>
+
       {tab === "ipa" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {ipaLessons.map((ipa) => (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["ALL", `Tất cả (${ipaLessons.length})`],
+              ["vowel", "Nguyên âm đơn"],
+              ["diphthong", "Nguyên âm đôi"],
+              ["consonant", "Phụ âm khó"],
+              ["minimal_pair", "Cặp âm dễ nhầm"],
+            ].map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setIpaCat(k)}
+                className={`h-9 px-3.5 rounded-xl text-xs font-extrabold border transition-colors ${
+                  ipaCat === k
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-card border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredIpa.map((ipa) => (
             <div key={ipa.id} className="rounded-2xl border border-border bg-card p-6 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5">
@@ -240,8 +362,55 @@ export default function SpeakingPage() {
               </div>
             </div>
           ))}
+          </div>
         </div>
       ) : (
+        <div className="space-y-4">
+          {/* Thanh lọc theo Chủ đề (Shadowing) hoặc Dạng bài (ETS Q1-11) */}
+          <div className="flex flex-wrap gap-2">
+            {tab === "shadowing"
+              ? [
+                  ["ALL", `Tất cả Shadowing (${shadowingAll.length})`],
+                  ["IT", "IT & Tech"],
+                  ["LIFE", "Giao tiếp Đời sống"],
+                  ["BIZ", "Công sở & TOEIC"],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setShadowCat(k)}
+                    className={`h-9 px-3.5 rounded-xl text-xs font-extrabold border transition-colors ${
+                      shadowCat === k
+                        ? "bg-purple-600 text-white border-purple-600"
+                        : "bg-card border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))
+              : [
+                  ["ALL", `Tất cả Q1–11 (${toeicAll.length})`],
+                  ["read_aloud", "Q1–2 Đọc văn bản"],
+                  ["describe_picture", "Q3–4 Mô tả ảnh"],
+                  ["respond_questions", "Q5–7 Trả lời nhanh"],
+                  ["respond_info", "Q8–10 Bảng lịch trình"],
+                  ["express_opinion", "Q11 Nêu quan điểm"],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setToeicType(k)}
+                    className={`h-9 px-3.5 rounded-xl text-xs font-extrabold border transition-colors ${
+                      toeicType === k
+                        ? "bg-purple-600 text-white border-purple-600"
+                        : "bg-card border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+          </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 rounded-2xl border border-border bg-card p-4 space-y-2 max-h-[650px] overflow-y-auto">
             {filteredPrompts.map((p) => (
@@ -292,6 +461,19 @@ export default function SpeakingPage() {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {SPEAKING_TEMPLATES[activePrompt.task_type] && (
+                <div className="rounded-2xl border border-blue-500/25 bg-blue-500/8 p-4 space-y-1.5 text-xs">
+                  <div className="font-black text-blue-700 dark:text-blue-300">
+                    {SPEAKING_TEMPLATES[activePrompt.task_type].title}
+                  </div>
+                  <ul className="space-y-1 text-foreground/90">
+                    {SPEAKING_TEMPLATES[activePrompt.task_type].steps.map((st, idx) => (
+                      <li key={idx} className="leading-relaxed">• {st}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
@@ -401,6 +583,7 @@ export default function SpeakingPage() {
               </div>
             </div>
           )}
+        </div>
         </div>
       )}
     </div>

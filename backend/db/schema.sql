@@ -243,3 +243,34 @@ CREATE TABLE IF NOT EXISTS writing_attempts (
 
 CREATE INDEX IF NOT EXISTS idx_exams_type ON exams(exam_type, created_at);
 CREATE INDEX IF NOT EXISTS idx_writing_part ON writing_prompts(part);
+
+CREATE TABLE IF NOT EXISTS communication_topics (
+    slug TEXT PRIMARY KEY,
+    category TEXT NOT NULL, -- life | it
+    order_index INTEGER DEFAULT 1,
+    title_vi TEXT NOT NULL,
+    title_en TEXT NOT NULL,
+    level TEXT DEFAULT 'B1-B2',
+    summary_vi TEXT NOT NULL,
+    situation_vi TEXT NOT NULL,
+    dialogue_json TEXT NOT NULL,
+    speaking_tips_vi TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS communication_phrases (
+    id TEXT PRIMARY KEY,
+    topic_slug TEXT NOT NULL REFERENCES communication_topics(slug) ON DELETE CASCADE,
+    order_index INTEGER DEFAULT 1,
+    keyword TEXT NOT NULL,
+    ipa TEXT DEFAULT '',
+    pos TEXT DEFAULT 'phrase',
+    meaning_vi TEXT NOT NULL,
+    patterns_json TEXT NOT NULL,
+    reflex_prompt_vi TEXT NOT NULL,
+    reflex_answer_en TEXT NOT NULL,
+    follow_up_en TEXT DEFAULT '',
+    follow_up_vi TEXT DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_comm_topics_cat ON communication_topics(category, order_index);
+CREATE INDEX IF NOT EXISTS idx_comm_phrases_topic ON communication_phrases(topic_slug, order_index);

@@ -64,10 +64,10 @@ interface PreviewRes {
 }
 
 const SLOTS = [
-  { key: "morning", label: "07:00 Sáng · Học mới + Audio" },
-  { key: "noon", label: "12:00 Trưa · Flashcard 5p" },
-  { key: "afternoon", label: "15:00 Chiều · Thi TOEIC" },
-  { key: "evening", label: "22:00 Tối · Tổng ôn ngủ" },
+  { key: "morning", label: "07:00 Sáng · Giao tiếp Cuộc sống/IT" },
+  { key: "noon", label: "12:00 Trưa · Nói Phản Xạ & Shadowing" },
+  { key: "afternoon", label: "15:00 Chiều · Chuyên biệt Ôn TOEIC" },
+  { key: "evening", label: "22:00 Tối · Chốt Phản Xạ Trước Ngủ" },
 ] as const;
 
 export default function RemindersPage() {
@@ -356,7 +356,7 @@ export default function RemindersPage() {
                     onChange={(e) => setSettings({ ...settings, morning_enabled: e.target.checked })}
                     className="h-4 w-4 accent-primary"
                   />
-                  🌅 Sáng (Từ mới + Hôm qua + Audio)
+                  🌅 Sáng (Giao tiếp Cuộc sống/IT + Mẫu câu)
                 </label>
                 <input
                   type="time"
@@ -374,7 +374,7 @@ export default function RemindersPage() {
                     onChange={(e) => setSettings({ ...settings, noon_enabled: e.target.checked })}
                     className="h-4 w-4 accent-primary"
                   />
-                  ☀️ Trưa (Flashcard nhanh)
+                  ☀️ Trưa (Luyện Nói Phản Xạ &amp; Shadowing)
                 </label>
                 <input
                   type="time"
@@ -392,7 +392,7 @@ export default function RemindersPage() {
                     onChange={(e) => setSettings({ ...settings, afternoon_enabled: e.target.checked })}
                     className="h-4 w-4 accent-primary"
                   />
-                  🎯 Chiều (Thi TOEIC chuẩn lịch)
+                  🎯 Chiều (15h–17h Chuyên biệt Ôn TOEIC)
                 </label>
                 <input
                   type="time"
@@ -410,7 +410,7 @@ export default function RemindersPage() {
                     onChange={(e) => setSettings({ ...settings, evening_enabled: e.target.checked })}
                     className="h-4 w-4 accent-primary"
                   />
-                  🌙 Tối (Từ + Ngữ pháp + Nghe)
+                  🌙 Tối (Chốt phản xạ Giao tiếp + Nghe ngủ)
                 </label>
                 <input
                   type="time"

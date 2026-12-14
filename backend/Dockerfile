@@ -18,4 +18,4 @@ RUN mkdir -p /app/data /app/media/audio /app/media/images /app/data/recordings
 
 EXPOSE 8020
 
-CMD ["sh", "-c", "if [ ! -f \"$TOEIC_DB_PATH\" ]; then python scripts/seed_toeic_bank.py && python scripts/seed_2026_upgrade.py; fi && exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-8020}"]
+CMD ["sh", "-c", "if [ ! -f \"$TOEIC_DB_PATH\" ]; then python scripts/seed_toeic_bank.py && python scripts/seed_2026_upgrade.py; fi && python scripts/seed_communication_bank.py && python scripts/seed_syllabus_upgrade.py && exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-8020}"]

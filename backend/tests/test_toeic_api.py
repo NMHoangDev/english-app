@@ -183,13 +183,18 @@ def test_today_60_day_alternating_plan_and_4_slot_email_render(monkeypatch):
         assert "Ngày 2/120" in pdata["subject"] or "NGÀY 2/120" in pdata["html"]
         assert "/today?day=2" in pdata["html"]
         if slot == "morning":
-            assert "Kế Hoạch Đồng Bộ Ngày 2/120" in pdata["html"]
+            assert "Lịch Học Khoa Học 4 Ca · Ngày 2/120" in pdata["html"]
+            assert "/communication?topic=" in pdata["html"]
             assert "/vocabulary?day=2" in pdata["html"]
             assert "/grammar?topic=" in pdata["html"]
+        elif slot == "noon":
+            assert "/communication?topic=" in pdata["html"]
         elif slot == "afternoon":
             assert "/speaking" in pdata["html"]
             assert "/writing" in pdata["html"]
             assert "/practice" in pdata["html"]
+        elif slot == "evening":
+            assert "/communication?topic=" in pdata["html"]
 
     # Kiểm tra cấu hình Settings được mask password an toàn
     s_res = client.get("/api/reminders/settings")
@@ -275,3 +280,92 @@ def test_200_exams_writing_studio_and_60_day_roadmap():
         conn.commit()
     finally:
         conn.close()
+
+
+def test_24_communication_topics_life_and_it_with_patterns_and_reflex():
+    # Kiểm tra tổng thể 24 chủ đề (12 Cuộc sống + 12 IT), 288 từ khóa, 864 mẫu câu thông dụng
+    res = client.get("/api/communication/topics")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total"] == 24
+    assert data["life_count"] == 12
+    assert data["it_count"] == 12
+    assert data["total_phrases"] == 288
+    assert data["total_patterns"] == 864
+
+    # Lọc riêng IT & tìm kiếm theo từ khóa
+    it_only = client.get("/api/communication/topics", params={"category": "it"}).json()
+    assert len(it_only["items"]) == 12
+    assert all(it["category"] == "it" for it in it_only["items"])
+
+    search_res = client.get("/api/communication/topics", params={"search": "standup"}).json()
+    assert any(it["slug"] == "it_daily_standup" for it in search_res["items"])
+
+    # Chi tiết 1 chủ đề IT: đủ 12 từ khóa × 3 mẫu câu + hội thoại 6 lượt + audio TTS
+    detail_res = client.get("/api/communication/topics/it_daily_standup")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert len(detail["all_phrases"]) == 12
+    assert len(detail["dialogue"]) == 6
+    for ph in detail["all_phrases"]:
+        assert len(ph["patterns"]) == 3
+        assert ph["reflex_prompt_vi"].strip()
+        assert ph["reflex_answer_en"].strip()
+        assert ph["audio_us_url"].startswith("/api/audio/tts")
+
+    # Kiểm tra luân phiên Cuộc sống (ngày lẻ) & IT (ngày chẵn) trong /api/today + ca chiều TOEIC có target_volume
+    day1 = client.get("/api/today", params={"day": 1}).json()
+    day2 = client.get("/api/today", params={"day": 2}).json()
+    assert day1["daily_communication"]["category"] == "life"
+    assert day2["daily_communication"]["category"] == "it"
+    assert len(day2["yesterday_communication_phrases"]) >= 4
+    assert day1["afternoon_mission"].get("target_volume")
+
+    # Kiểm tra endpoint chấm phản xạ Whisper AI bằng file audio thật
+    sample_mp3 = AUDIO_DIR / "spk_q1_read_aloud.mp3"
+    assert sample_mp3.exists()
+    with sample_mp3.open("rb") as fh:
+        ev = client.post(
+            "/api/communication/evaluate-reflex",
+            data={
+                "target_text": "Attention all passengers waiting at Gate Twelve.",
+                "keyword": "passengers",
+                "mode": "reflex",
+            },
+            files={"audio": ("sample.mp3", fh, "audio/mpeg")},
+        )
+    assert ev.status_code == 200
+    ev_data = ev.json()
+    assert ev_data["transcript_spoken"].strip()
+    assert ev_data["reflex_tip_vi"].strip()
+    assert isinstance(ev_data["keyword_hit"], bool)
+
+
+def test_master_syllabus_12_vocab_topics_35_speaking_24_writing():
+    res = client.get("/api/syllabus")
+    assert res.status_code == 200
+    data = res.json()
+    s = data["summary"]
+    assert s["comm_topics"] == 24
+    assert s["grammar_topics"] == 12
+    assert s["grammar_formulas"] >= 99
+    assert s["vocab_topics"] == 12
+    assert s["vocab_total"] >= 1500
+    assert s["ipa_total"] == 20
+    assert s["speaking_total"] == 35
+    assert s["writing_total"] == 24
+    assert s["exams_total"] == 200
+    assert len(data["communication"]["life"]) == 12
+    assert len(data["communication"]["it"]) == 12
+    assert len(data["vocabulary"]) == 12
+    assert len(data["speaking"]["ipa_groups"]) == 4
+    assert len(data["speaking"]["ets_tasks"]) == 5
+    assert len(data["writing"]) == 3
+    assert len(data["toeic_parts"]) == 7
+
+    # Kiểm tra /api/vocab trả về đúng 12 topic_stats đã chuẩn hóa
+    v_res = client.get("/api/vocab", params={"topic": "IT, Tech & Digital", "limit": 50})
+    assert v_res.status_code == 200
+    v_data = v_res.json()
+    assert len(v_data["topic_stats"]) == 12
+    assert v_data["total_matched"] >= 100

@@ -76,6 +76,89 @@ export interface RoadmapItem {
   is_completed: number;
 }
 
+export interface CommunicationPattern {
+  en: string;
+  vi: string;
+  audio_url?: string;
+}
+
+export interface CommunicationPhrase {
+  id: string;
+  topic_slug: string;
+  order_index: number;
+  keyword: string;
+  ipa: string;
+  pos: string;
+  meaning_vi: string;
+  patterns: CommunicationPattern[];
+  reflex_prompt_vi: string;
+  reflex_answer_en: string;
+  follow_up_en: string;
+  follow_up_vi: string;
+  audio_us_url: string;
+  audio_uk_url: string;
+  reflex_audio_url: string;
+  topic_title_vi?: string;
+}
+
+export interface CommunicationDialogueTurn {
+  speaker: string;
+  voice?: string;
+  en: string;
+  vi: string;
+  audio_url?: string;
+}
+
+export interface CommunicationTopicSummary {
+  slug: string;
+  category: "life" | "it";
+  category_label: string;
+  order_index: number;
+  title_vi: string;
+  title_en: string;
+  level: string;
+  summary_vi: string;
+  situation_vi: string;
+  phrase_count: number;
+  pattern_count: number;
+  sample_keywords: string[];
+}
+
+export interface CommunicationTopicDetail {
+  slug: string;
+  category: "life" | "it";
+  category_label: string;
+  order_index: number;
+  title_vi: string;
+  title_en: string;
+  level: string;
+  summary_vi: string;
+  situation_vi: string;
+  speaking_tips_vi: string;
+  dialogue: CommunicationDialogueTurn[];
+  total_phrases: number;
+  focus_phrases: CommunicationPhrase[];
+  all_phrases: CommunicationPhrase[];
+  target_link: string;
+  reflex_link: string;
+  dialogue_link: string;
+}
+
+export interface ReflexEvalResult {
+  transcript_spoken: string;
+  word_accuracy: number;
+  wpm: number;
+  duration_sec: number;
+  estimated_ets_score: number;
+  max_ets_score: number;
+  word_diff: Array<{ word: string; status: string; spoken: string }>;
+  feedback_vi: string;
+  keyword: string;
+  keyword_hit: boolean;
+  mode: string;
+  reflex_tip_vi: string;
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,

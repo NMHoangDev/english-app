@@ -59,6 +59,39 @@ interface WritingAttemptItem {
   estimated_ets_score: number;
 }
 
+const WRITING_TEMPLATES: Record<1 | 2 | 3, { title: string; steps: string[]; phrases: string[] }> = {
+  1: {
+    title: "📋 Đề Cương & Công Thức Q1–Q5 (Đạt 3/3)",
+    steps: [
+      "Công thức vàng: [Chủ ngữ cụ thể] + is/are V-ing (hoặc sits/stands) + [Tân ngữ chứa từ khóa 1 & 2] + [Cụm nơi chốn].",
+      "Được phép chia thì động từ hoặc đổi số ít/số nhiều cho từ khóa cho sẵn (miễn giữ đúng từ loại gốc).",
+      "Kiểm tra nhanh 3 lỗi mất điểm: thiếu mạo từ (a/an/the), sai chia động từ chủ ngữ số ít, sai chính tả.",
+    ],
+    phrases: ["is sitting next to", "are gathered around", "carefully reviewing", "stacked neatly on"],
+  },
+  2: {
+    title: "📋 Đề Cương & Khung Viết Email Q6–Q7 (Đạt 5/5)",
+    steps: [
+      "1. Mở đầu: Dear Mr./Ms. [Tên], + Cảm ơn / Xin lỗi sự cố ngay câu đầu.",
+      "2. Thân bài: Tách 1–2 đoạn ngắn giải quyết ĐỦ 100% các câu hỏi / yêu cầu trong đề bài.",
+      "3. Chốt hành động: Nêu mốc thời gian hoặc đề nghị phản hồi ('Please let me know if...').",
+      "4. Kết thư: Best regards, + Chức danh/Tên (75–120 từ là đẹp nhất).",
+    ],
+    phrases: ["Thank you for reaching out", "Please accept our sincere apologies", "Would it be possible to", "Please feel free to contact me"],
+  },
+  3: {
+    title: "📋 Đề Cương & Khung Bài Luận Q8 250–300 Từ (Đạt 5/5)",
+    steps: [
+      "Đoạn 1 (Mở bài · 2–3 câu): Nêu bối cảnh + Khẳng định rõ lập trường ('I strongly believe/agree that...').",
+      "Đoạn 2 (Thân bài 1): 'First of all, ...' + Giải thích + Ví dụ thực tế ('For instance, ...').",
+      "Đoạn 3 (Thân bài 2): 'Second / Furthermore, ...' + Lợi ích thứ 2 rõ ràng.",
+      "Đoạn 4 (Nhượng bộ · ăn điểm 800+): 'Admittedly, critics point out that ... However, ...'",
+      "Đoạn 5 (Kết bài · 2 câu): 'In conclusion, ...' tóm tắt lại 2 ý chính.",
+    ],
+    phrases: ["I strongly agree that", "To begin with", "For instance", "Admittedly,... However,...", "In conclusion"],
+  },
+};
+
 export default function WritingStudioPage() {
   const [partTab, setPartTab] = useState<1 | 2 | 3>(1);
   const [prompts, setPrompts] = useState<WritingPrompt[]>([]);
@@ -75,6 +108,10 @@ export default function WritingStudioPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const pQ = Number(new URLSearchParams(window.location.search).get("part") || 0);
+      if (pQ === 1 || pQ === 2 || pQ === 3) setPartTab(pQ);
+    }
     apiFetch<WritingPrompt[]>("/api/writing/prompts")
       .then((list) => {
         setPrompts(list);
@@ -219,6 +256,28 @@ export default function WritingStudioPage() {
         {/* Khu vực soạn bài & Chấm Rubric ETS 2026 */}
         {active && (
           <div className="lg:col-span-8 space-y-4">
+            {/* Đề cương & Khung mẫu câu theo từng phần */}
+            <div className="rounded-3xl border border-indigo-500/25 bg-indigo-500/8 p-4 sm:p-5 space-y-2.5 text-xs">
+              <div className="font-black text-sm text-indigo-700 dark:text-indigo-300">
+                {WRITING_TEMPLATES[partTab].title}
+              </div>
+              <ul className="space-y-1 text-foreground/90">
+                {WRITING_TEMPLATES[partTab].steps.map((st, idx) => (
+                  <li key={idx} className="leading-relaxed">• {st}</li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {WRITING_TEMPLATES[partTab].phrases.map((ph) => (
+                  <span
+                    key={ph}
+                    className="px-2.5 py-1 rounded-lg bg-card border border-indigo-500/25 font-bold text-[11px] text-indigo-700 dark:text-indigo-300"
+                  >
+                    {ph}
+                  </span>
+                ))}
+              </div>
+            </div>
+
             <div className="rounded-3xl border border-border bg-card p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold">

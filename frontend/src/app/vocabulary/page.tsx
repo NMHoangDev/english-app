@@ -27,11 +27,21 @@ interface DayStat {
   saved_words: number;
 }
 
+interface TopicStat {
+  topic: string;
+  title_vi: string;
+  summary_vi: string;
+  total_words: number;
+  saved_words: number;
+  reviewed_words: number;
+}
+
 interface VocabRes {
   items: VocabItem[];
   total_matched: number;
   total_library: number;
   topics: string[];
+  topic_stats?: TopicStat[];
   day_stats: DayStat[];
   due_count: number;
   saved_count: number;
@@ -41,13 +51,14 @@ export default function VocabularyPage() {
   const [data, setData] = useState<VocabRes>({
     items: [],
     total_matched: 0,
-    total_library: 1000,
+    total_library: 1540,
     topics: [],
+    topic_stats: [],
     day_stats: [],
     due_count: 0,
     saved_count: 0,
   });
-  const [mode, setMode] = useState<"plan60" | "vault" | "flashcard" | "audio_quiz" | "cloze_quiz">("plan60");
+  const [mode, setMode] = useState<"plan60" | "topics" | "vault" | "flashcard" | "audio_quiz" | "cloze_quiz">("plan60");
   const [phaseIdx, setPhaseIdx] = useState<0 | 1 | 2 | 3>(0);
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [savedOnly, setSavedOnly] = useState(false);
@@ -63,9 +74,12 @@ export default function VocabularyPage() {
 
   const load = () => {
     const params = new URLSearchParams();
-    params.set("limit", "300");
+    params.set("limit", "350");
     if (mode === "plan60") {
       params.set("day", String(selectedDay));
+    } else if (mode === "topics") {
+      if (topic !== "ALL") params.set("topic", topic);
+      if (search.trim()) params.set("search", search.trim());
     } else {
       if (savedOnly) params.set("saved_only", "true");
       if (topic !== "ALL") params.set("topic", topic);
@@ -76,10 +90,19 @@ export default function VocabularyPage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const dQ = Number(new URLSearchParams(window.location.search).get("day") || 0);
+      const sp = new URLSearchParams(window.location.search);
+      const dQ = Number(sp.get("day") || 0);
+      const tQ = sp.get("topic") || "";
+      const mQ = sp.get("mode") || "";
       if (dQ >= 1 && dQ <= 120) {
         setSelectedDay(dQ);
         setPhaseIdx(Math.min(3, Math.floor((dQ - 1) / 30)) as 0 | 1 | 2 | 3);
+      }
+      if (tQ) setTopic(tQ);
+      if (mQ === "topics" || mQ === "vault" || mQ === "flashcard" || mQ === "audio_quiz" || mQ === "cloze_quiz") {
+        setMode(mQ);
+      } else if (tQ) {
+        setMode("topics");
       }
     }
   }, []);
@@ -200,6 +223,7 @@ export default function VocabularyPage() {
         <div className="flex flex-wrap gap-2">
           {[
             ["plan60", "120 Ngày", CalendarDays],
+            ["topics", `Chủ đề (${data.topic_stats?.length || 12})`, BookOpen],
             ["vault", "Tra cứu", Search],
             ["flashcard", "Flashcard", Layers],
             ["audio_quiz", "Nghe chọn từ", Headphones],
@@ -334,6 +358,96 @@ export default function VocabularyPage() {
         </div>
       )}
 
+      {mode === "topics" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {(data.topic_stats || []).map((ts) => {
+              const active = topic === ts.topic;
+              return (
+                <button
+                  key={ts.topic}
+                  type="button"
+                  onClick={() => {
+                    setTopic(active ? "ALL" : ts.topic);
+                    setCardIdx(0);
+                    setQuizIdx(0);
+                  }}
+                  className={`rounded-2xl border p-4 text-left transition-all space-y-1.5 ${
+                    active
+                      ? "border-primary bg-primary/10 ring-2 ring-blue-500/20"
+                      : "border-border bg-card hover:border-primary/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold">
+                      {ts.total_words} từ
+                    </span>
+                    <span className="text-[11px] font-bold text-muted-foreground">
+                      Đã lưu: {ts.saved_words}
+                    </span>
+                  </div>
+                  <div className="font-black text-sm">{ts.topic}</div>
+                  <div className="text-xs font-bold text-primary">{ts.title_vi}</div>
+                  {ts.summary_vi && (
+                    <div className="text-[11px] text-muted-foreground line-clamp-2">{ts.summary_vi}</div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rounded-2xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-black">
+                {topic === "ALL" ? "Tất cả 12 Chủ Đề Cốt Lõi" : `Chủ đề đang chọn: ${topic}`} ({data.total_matched} từ)
+              </div>
+              <div className="text-xs text-muted-foreground">
+                Bấm chọn 1 chủ đề ở trên rồi luyện ngay Flashcard / Nghe chọn từ / Điền câu cho riêng chủ đề đó.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCardIdx(0);
+                  setFlipped(false);
+                  setMode("flashcard");
+                }}
+                className="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-extrabold inline-flex items-center gap-1.5"
+              >
+                <Layers className="h-3.5 w-3.5" /> Flashcard chủ đề này
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizIdx(0);
+                  setQuizSelected("");
+                  setMode("audio_quiz");
+                }}
+                className="h-9 px-3.5 rounded-xl border border-border bg-secondary text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Headphones className="h-3.5 w-3.5" /> Nghe chọn từ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizIdx(0);
+                  setQuizSelected("");
+                  setMode("cloze_quiz");
+                }}
+                className="h-9 px-3.5 rounded-xl border border-border bg-secondary text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <PenLine className="h-3.5 w-3.5" /> Điền câu
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {data.items.map(renderWordCard)}
+          </div>
+        </div>
+      )}
+
       {mode === "vault" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -350,7 +464,7 @@ export default function VocabularyPage() {
                 onClick={() => setSavedOnly(false)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-bold ${!savedOnly ? "bg-primary text-primary-foreground" : ""}`}
               >
-                1.000 từ
+                {data.total_library.toLocaleString("vi-VN")} từ
               </button>
             </div>
 

@@ -45,6 +45,16 @@ const TYPE_TABS = [
   { key: "four_skill_mix", label: "4 Kỹ năng" },
 ] as const;
 
+const PART_TACTICS = [
+  { part: "Part 1", label: "Tranh (6Q)", tip: "Soi V-ing (người) vs is being V3 (vật)", typeKey: "listening_drill" },
+  { part: "Part 2", label: "Hỏi-Đáp (25Q)", tip: "Bắt 2 chữ đầu + tránh bẫy trả lời gián tiếp", typeKey: "listening_drill" },
+  { part: "Part 3", label: "Hội thoại (39Q)", tip: "Đọc trước 3 câu hỏi, bắt giọng 3 người & bảng", typeKey: "listening_drill" },
+  { part: "Part 4", label: "Bài nói (30Q)", tip: "Nghe ngữ cảnh 2 câu đầu + từ chuyển hướng", typeKey: "listening_drill" },
+  { part: "Part 5", label: "Điền từ (30Q)", tip: "Xử lý từ loại trong 10s · Ôn 99 công thức", href: "/grammar" },
+  { part: "Part 6", label: "Điền đoạn (16Q)", tip: "Đọc câu liền trước & sau để chọn câu điền", typeKey: "reading_grammar" },
+  { part: "Part 7", label: "Đọc hiểu (54Q)", tip: "Đọc câu hỏi trước, săn từ paraphrase 2–3 đoạn", typeKey: "reading_grammar" },
+];
+
 export default function PracticeHubPage() {
   const [exams, setExams] = useState<ExamSummary[]>([]);
   const [stats, setStats] = useState<ExamStatsRes>({ total: 200, by_type: {} });
@@ -54,6 +64,10 @@ export default function PracticeHubPage() {
   const [pageIdx, setPageIdx] = useState(0);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const tQ = new URLSearchParams(window.location.search).get("type");
+      if (tQ) setTypeFilter(tQ);
+    }
     apiFetch<ExamStatsRes>("/api/exams/stats").then(setStats).catch(() => {});
     apiFetch<ExamSummary[]>("/api/exams?limit=300").then(setExams).catch(() => {});
     apiFetch<AttemptSummary[]>("/api/attempts").then(setAttempts).catch(() => {});
@@ -127,6 +141,51 @@ export default function PracticeHubPage() {
           />
         </div>
       </div>
+
+      {/* Chiến thuật nhanh theo từng Part 1 -> 7 */}
+      <section className="rounded-3xl border border-border bg-card p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-black uppercase text-primary">
+            🎯 Đề Cương Chiến Thuật Nhanh Theo Từng Part (Bấm để lọc đúng bộ đề luyện ngay)
+          </div>
+          <Link href="/syllabus" className="text-xs font-extrabold text-primary hover:underline">
+            Xem Đề Cương Tổng 6 Trụ Cột →
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {PART_TACTICS.map((pt) =>
+            pt.href ? (
+              <Link
+                key={pt.part}
+                href={pt.href}
+                className="rounded-2xl border border-border bg-background hover:border-primary/50 p-3 space-y-1 transition-colors"
+              >
+                <div className="text-xs font-black text-emerald-600">{pt.part}</div>
+                <div className="text-[11px] font-bold">{pt.label}</div>
+                <div className="text-[10px] text-muted-foreground leading-snug">{pt.tip}</div>
+              </Link>
+            ) : (
+              <button
+                key={pt.part}
+                type="button"
+                onClick={() => {
+                  setTypeFilter(pt.typeKey || "ALL");
+                  setPageIdx(0);
+                }}
+                className={`rounded-2xl border p-3 text-left space-y-1 transition-colors ${
+                  typeFilter === pt.typeKey
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-background hover:border-primary/50"
+                }`}
+              >
+                <div className="text-xs font-black text-primary">{pt.part}</div>
+                <div className="text-[11px] font-bold">{pt.label}</div>
+                <div className="text-[10px] text-muted-foreground leading-snug">{pt.tip}</div>
+              </button>
+            )
+          )}
+        </div>
+      </section>
 
       {/* Category Filter Bar */}
       <div className="flex flex-wrap gap-2">

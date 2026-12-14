@@ -27,6 +27,9 @@ def main() -> None:
 
     routes = [
         ("/today", "Flashcard Hôm Nay"),
+        ("/syllabus", "Đề Cương Học Theo Chủ Đề"),
+        ("/communication", "Studio Giao Tiếp Cuộc Sống & IT"),
+        ("/communication?topic=it_daily_standup&mode=reflex", "Bấm Nói Phản Xạ"),
         ("/", "Chinh phục"),
         ("/roadmap", "Lộ trình chinh phục TOEIC > 750"),
         ("/practice", "Phòng Luyện Đề Chuẩn ETS 2026"),
@@ -52,9 +55,43 @@ def main() -> None:
             body_text = page.inner_text("body")
             assert expected_text in body_text, f"Route {route} missing text: {expected_text}"
 
-        # Kiểm tra Left Sidebar desktop (10 mục)
+        # Kiểm tra Left Sidebar desktop (12 mục gồm cả Đề cương & Giao tiếp & IT)
         page.goto(f"{BASE}/", wait_until="networkidle")
-        assert page.locator("aside nav a").count() == 10
+        assert page.locator("aside nav a").count() == 12
+
+        # Kiểm tra Trang Đề Cương Tổng Hợp 6 Trụ Cột (/syllabus)
+        page.goto(f"{BASE}/syllabus", wait_until="networkidle")
+        page.wait_for_selector("text=Đề Cương Học Theo Chủ Đề (6 Trụ Cột)", timeout=5000)
+        page.locator("button:has-text('Luyện nói & IPA')").click()
+        page.wait_for_selector("text=Khung trả lời mẫu:", timeout=5000)
+
+        # Kiểm tra Studio Giao tiếp Cuộc sống & IT (Desktop + Mobile 390x844 không tràn ngang)
+        page.goto(f"{BASE}/communication", wait_until="networkidle")
+        page.wait_for_selector("text=Studio Giao Tiếp Cuộc Sống & IT", timeout=5000)
+        page.locator("button:has-text('IT & Tech (12)')").click()
+        page.wait_for_selector("text=Họp Daily Standup", timeout=5000)
+        page.locator("button:has-text('Luyện Nói Phản Xạ')").first.click()
+        page.wait_for_selector("text=Bấm Nói Phản Xạ", timeout=5000)
+        page.locator("button:has-text('Xem câu mẫu & Nghe')").click()
+        page.wait_for_selector("text=Câu phản xạ chuẩn bản xứ", timeout=5000)
+        page.locator("button:has-text('Hội Thoại & Shadowing')").first.click()
+        page.wait_for_selector("text=Phát cả đoạn hội thoại", timeout=5000)
+
+        # Kiểm tra Speaking Templates & Shadowing 12 bài + IPA 4 nhóm
+        page.goto(f"{BASE}/speaking?tab=toeic&type=express_opinion", wait_until="networkidle")
+        page.wait_for_selector("text=Khung O-R-E-O 60 Giây", timeout=5000)
+
+        # Kiểm tra Responsive Mobile 390x844 trên tab điện thoại độc lập (0px horizontal overflow)
+        mobile_page = browser.new_page(viewport={"width": 390, "height": 844})
+        mobile_page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        mobile_page.on("pageerror", lambda err: page_errors.append(str(err)))
+        mobile_page.on("response", lambda res: failed_requests.append(f"{res.status} {res.url}") if res.status >= 400 else None)
+        for mobile_route in ("/syllabus", "/communication", "/vocabulary?mode=topics", "/today?day=2"):
+            mobile_page.goto(f"{BASE}{mobile_route}", wait_until="networkidle")
+            mobile_page.wait_for_timeout(300)
+            overflow = mobile_page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            assert overflow <= 1, f"Mobile horizontal overflow on {mobile_route}: {overflow}px"
+        mobile_page.close()
 
         # Kiểm tra Writing Studio (Q1-5 Ảnh, chấm Rubric)
         page.goto(f"{BASE}/writing", wait_until="networkidle")
@@ -114,7 +151,7 @@ def main() -> None:
     assert not console_errors, f"Console errors: {console_errors}"
     assert not page_errors, f"Page errors: {page_errors}"
     assert not failed_requests, f"Failed HTTP requests: {failed_requests}"
-    print(json.dumps({"e2e_routes_checked": len(routes), "sidebar_links": 10, "console_errors": 0, "page_errors": 0, "failed_requests": 0, "status": "ALL_LIVE_E2E_PASSED"}, ensure_ascii=False))
+    print(json.dumps({"e2e_routes_checked": len(routes), "sidebar_links": 12, "mobile_overflow_px": 0, "console_errors": 0, "page_errors": 0, "failed_requests": 0, "status": "ALL_LIVE_E2E_PASSED"}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

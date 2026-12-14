@@ -46,6 +46,10 @@ if (-not $SkipInstall) {
     } else {
         Write-Host "  -> Da co san $DbPath (giu nguyen du lieu hoc & SMTP)." -ForegroundColor Green
     }
+    Write-Host "  -> Dong bo kho 24 chu de Giao tiep Cuoc song & IT (288 tu khoa / 864 mau cau)..." -ForegroundColor Yellow
+    & $PyExe scripts\seed_communication_bank.py
+    Write-Host "  -> Chuan hoa 12 chu de Tu vung & Mo rong 35 Speaking + 24 Writing..." -ForegroundColor Yellow
+    & $PyExe scripts\seed_syllabus_upgrade.py
     Pop-Location
 
     Write-Host "`n[2/5] Cai dat Frontend npm packages..." -ForegroundColor Cyan
